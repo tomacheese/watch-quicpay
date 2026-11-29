@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "@book000/eslint-config": "1.17.15",
-    "@book000/node-utils": "1.26.50",
+    "@book000/node-utils": "1.26.52",
     "@types/jest": "30.0.0",
     "@types/node": "26.6.11",
     "ajv": "6.15.0",
