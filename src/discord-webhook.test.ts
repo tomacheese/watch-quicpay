@@ -12,6 +12,9 @@ jest.mock('./config', () => ({
 }))
 jest.mock('@book000/node-utils', () => ({
   Logger: { configure: () => ({ info: jest.fn(), error: jest.fn() }) },
+  ...jest.requireActual<typeof import('@book000/node-utils/dist/atomic-write')>(
+    '@book000/node-utils/dist/atomic-write'
+  ),
 }))
 
 const config = { discord: { webhook_url: 'https://example.com/webhook' } }

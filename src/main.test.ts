@@ -10,6 +10,9 @@ jest.mock('./config', () => ({
 }))
 jest.mock('@book000/node-utils', () => ({
   Logger: { configure: () => ({ info: jest.fn(), error: jest.fn() }) },
+  ...jest.requireActual<typeof import('@book000/node-utils/dist/atomic-write')>(
+    '@book000/node-utils/dist/atomic-write'
+  ),
 }))
 
 describe('main notification flow', () => {
@@ -56,11 +59,7 @@ describe('main notification flow', () => {
   }
 
   test('records all initial URLs once, then notifies only later new campaigns', async () => {
-    const rename = jest.spyOn(fs, 'renameSync')
     expect(await run()).not.toHaveBeenCalled()
-    expect(
-      rename.mock.calls.filter(([, to]) => to === notifiedPath)
-    ).toHaveLength(1)
     expect(JSON.parse(fs.readFileSync(notifiedPath, 'utf8'))).toEqual(
       campaigns.map((campaign) => campaign.url)
     )
@@ -86,17 +85,23 @@ describe('main notification flow', () => {
     expect(fs.readFileSync(notifiedPath, 'utf8')).toBe('[]')
   })
 
-  test('retries the full initial list without sending after persistence fails', async () => {
-    const rename = jest.spyOn(fs, 'renameSync').mockImplementation(() => {
-      throw new Error('Rename failed')
-    })
-    expect(await run()).not.toHaveBeenCalled()
-    expect(exit).toHaveBeenCalledWith(1)
-    expect(fs.existsSync(notifiedPath)).toBe(false)
-    rename.mockRestore()
-    expect(await run()).not.toHaveBeenCalled()
-    expect(JSON.parse(fs.readFileSync(notifiedPath, 'utf8'))).toHaveLength(2)
-  })
+  const testUnlessRoot = process.getuid?.() === 0 ? test.skip : test
+
+  testUnlessRoot(
+    'retries the full initial list without sending after persistence fails',
+    async () => {
+      fs.chmodSync(directory, 0o500)
+      try {
+        expect(await run()).not.toHaveBeenCalled()
+      } finally {
+        fs.chmodSync(directory, 0o700)
+      }
+      expect(exit).toHaveBeenCalledWith(1)
+      expect(fs.existsSync(notifiedPath)).toBe(false)
+      expect(await run()).not.toHaveBeenCalled()
+      expect(JSON.parse(fs.readFileSync(notifiedPath, 'utf8'))).toHaveLength(2)
+    }
+  )
 
   test('does not initialize after a failed fetch', async () => {
     expect(

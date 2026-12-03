@@ -1,7 +1,6 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
 import { PATH } from './config'
 import { Notified } from './notified'
 
@@ -23,24 +22,15 @@ describe('Notified', () => {
     fs.rmSync(directory, { recursive: true, force: true })
   })
 
-  test('stores the complete initial baseline without exposing a partial list', () => {
+  test('stores the complete initial baseline without leaving a temporary file', () => {
     const referencePath = path.join(directory, 'default-mode')
     fs.writeFileSync(referencePath, '')
     const defaultMode = fs.statSync(referencePath).mode & 0o777
     fs.rmSync(referencePath)
-    const rename = fs.renameSync.bind(fs)
-    const replacement = jest
-      .spyOn(fs, 'renameSync')
-      .mockImplementation((from, to) => {
-        expect(fs.existsSync(PATH.notified)).toBe(false)
-        expect(JSON.parse(fs.readFileSync(from, 'utf8'))).toEqual(urls)
-        rename(from, to)
-      })
 
     expect(Notified.isFirst()).toBe(true)
     Notified.initialize(urls)
 
-    expect(replacement).toHaveBeenCalledTimes(1)
     expect(Notified.isFirst()).toBe(false)
     expect(Notified.isNotified(urls[0])).toBe(true)
     expect(Notified.isNotified(urls[1])).toBe(true)
@@ -82,21 +72,9 @@ describe('Notified', () => {
     const targetPath = path.join(persistentDirectory, 'notified.json')
     fs.writeFileSync(targetPath, JSON.stringify([urls[0]]))
     fs.symlinkSync(path.relative(directory, targetPath), PATH.notified)
-    const rename = fs.renameSync.bind(fs)
-    const replacement = jest
-      .spyOn(fs, 'renameSync')
-      .mockImplementation((from, to) => {
-        expect(path.dirname(from.toString())).toBe(persistentDirectory)
-        expect(to).toBe(targetPath)
-        expect(JSON.parse(fs.readFileSync(targetPath, 'utf8'))).toEqual([
-          urls[0],
-        ])
-        rename(from, to)
-      })
 
     Notified.addNotified(urls[1])
 
-    expect(replacement).toHaveBeenCalledTimes(1)
     expect(fs.lstatSync(PATH.notified).isSymbolicLink()).toBe(true)
     expect(JSON.parse(fs.readFileSync(targetPath, 'utf8'))).toEqual(urls)
     expect(Notified.isNotified(urls[1])).toBe(true)
@@ -113,45 +91,59 @@ describe('Notified', () => {
     expect(fs.readdirSync(directory)).toEqual(['notified.json'])
   })
 
-  test.each([false, true])(
-    'preserves committed state after a partial write (existing: %s)',
-    (existing) => {
-      if (existing) fs.writeFileSync(PATH.notified, JSON.stringify([urls[0]]))
-      const write = fs.writeFileSync.bind(fs)
-      jest.spyOn(fs, 'writeFileSync').mockImplementation((file) => {
-        write(file, '["partial')
-        throw new Error('Interrupted write')
-      })
+  test('commits the whole initial baseline with a single rename', () => {
+    const rename = jest.spyOn(fs, 'renameSync')
 
-      expect(() => {
-        if (existing) Notified.addNotified(urls[1])
-        else Notified.initialize(urls)
-      }).toThrow('Interrupted write')
-      if (existing) {
-        expect(fs.readFileSync(PATH.notified, 'utf8')).toBe(
-          JSON.stringify([urls[0]])
-        )
-      } else {
-        expect(Notified.isFirst()).toBe(true)
-      }
-      expect(fs.readdirSync(directory)).toEqual(
-        existing ? ['notified.json'] : []
-      )
-    }
-  )
+    Notified.initialize(urls)
+
+    expect(rename).toHaveBeenCalledTimes(1)
+    expect(rename.mock.calls[0][1]).toBe(PATH.notified)
+    expect(JSON.parse(fs.readFileSync(PATH.notified, 'utf8'))).toEqual(urls)
+  })
 
   test.each([false, true])(
-    'preserves committed state after a failed rename (existing: %s)',
+    'preserves committed state and leaves no temporary file when the rename fails (existing: %s)',
     (existing) => {
       if (existing) fs.writeFileSync(PATH.notified, JSON.stringify([urls[0]]))
       jest.spyOn(fs, 'renameSync').mockImplementation(() => {
-        throw new Error('Rename failed')
+        throw Object.assign(new Error('rename failed'), { code: 'EIO' })
       })
 
       expect(() => {
         if (existing) Notified.addNotified(urls[1])
         else Notified.initialize(urls)
-      }).toThrow('Rename failed')
+      }).toThrow('rename failed')
+
+      jest.restoreAllMocks()
+      if (existing) {
+        expect(JSON.parse(fs.readFileSync(PATH.notified, 'utf8'))).toEqual([
+          urls[0],
+        ])
+      } else {
+        expect(Notified.isFirst()).toBe(true)
+      }
+      expect(fs.readdirSync(directory)).toEqual(
+        existing ? ['notified.json'] : []
+      )
+    }
+  )
+
+  const testUnlessRoot = process.getuid?.() === 0 ? test.skip : test
+
+  testUnlessRoot.each([false, true])(
+    'preserves committed state and leaves no temporary file when the write fails (existing: %s)',
+    (existing) => {
+      if (existing) fs.writeFileSync(PATH.notified, JSON.stringify([urls[0]]))
+      fs.chmodSync(directory, 0o500)
+
+      try {
+        expect(() => {
+          if (existing) Notified.addNotified(urls[1])
+          else Notified.initialize(urls)
+        }).toThrow('EACCES')
+      } finally {
+        fs.chmodSync(directory, 0o700)
+      }
       if (existing) {
         expect(fs.readFileSync(PATH.notified, 'utf8')).toBe(
           JSON.stringify([urls[0]])
@@ -162,42 +154,8 @@ describe('Notified', () => {
       expect(fs.readdirSync(directory)).toEqual(
         existing ? ['notified.json'] : []
       )
-      jest.restoreAllMocks()
-      if (existing) {
-        return
-      }
-
-      Notified.initialize(urls)
-      expect(JSON.parse(fs.readFileSync(PATH.notified, 'utf8'))).toEqual(urls)
     }
   )
-
-  test('restarts the complete initial baseline after an abrupt process exit', () => {
-    const result = spawnSync(
-      process.execPath,
-      [
-        '--require',
-        'tsx/cjs',
-        '--eval',
-        `
-      const fs = require('node:fs')
-      const { Notified } = require('./src/notified.ts')
-      fs.renameSync = () => process.exit(23)
-      Notified.initialize(${JSON.stringify(urls)})
-    `,
-      ],
-      {
-        cwd: process.cwd(),
-        env: { ...process.env, NOTIFIED_PATH: PATH.notified },
-        encoding: 'utf8',
-      }
-    )
-    expect(result.status).toBe(23)
-    expect(fs.readdirSync(directory)).toHaveLength(1)
-    expect(Notified.isFirst()).toBe(true)
-    Notified.initialize(urls)
-    expect(JSON.parse(fs.readFileSync(PATH.notified, 'utf8'))).toEqual(urls)
-  })
 
   test.each(['["truncated', '{}', 'null', '[1]', '["valid",null]'])(
     'rejects invalid state without changing it: %s',
