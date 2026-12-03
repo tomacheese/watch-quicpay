@@ -91,6 +91,43 @@ describe('Notified', () => {
     expect(fs.readdirSync(directory)).toEqual(['notified.json'])
   })
 
+  test('commits the whole initial baseline with a single rename', () => {
+    const rename = jest.spyOn(fs, 'renameSync')
+
+    Notified.initialize(urls)
+
+    expect(rename).toHaveBeenCalledTimes(1)
+    expect(rename.mock.calls[0][1]).toBe(PATH.notified)
+    expect(JSON.parse(fs.readFileSync(PATH.notified, 'utf8'))).toEqual(urls)
+  })
+
+  test.each([false, true])(
+    'preserves committed state and leaves no temporary file when the rename fails (existing: %s)',
+    (existing) => {
+      if (existing) fs.writeFileSync(PATH.notified, JSON.stringify([urls[0]]))
+      jest.spyOn(fs, 'renameSync').mockImplementation(() => {
+        throw Object.assign(new Error('rename failed'), { code: 'EIO' })
+      })
+
+      expect(() => {
+        if (existing) Notified.addNotified(urls[1])
+        else Notified.initialize(urls)
+      }).toThrow('rename failed')
+
+      jest.restoreAllMocks()
+      if (existing) {
+        expect(JSON.parse(fs.readFileSync(PATH.notified, 'utf8'))).toEqual([
+          urls[0],
+        ])
+      } else {
+        expect(Notified.isFirst()).toBe(true)
+      }
+      expect(fs.readdirSync(directory)).toEqual(
+        existing ? ['notified.json'] : []
+      )
+    }
+  )
+
   const testUnlessRoot = process.getuid?.() === 0 ? test.skip : test
 
   testUnlessRoot.each([false, true])(
