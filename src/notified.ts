@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { randomUUID } from 'node:crypto'
+import { writeJsonAtomicSync } from '@book000/node-utils'
 import { PATH } from './config'
 
 export class Notified {
@@ -48,31 +48,22 @@ export class Notified {
   }
 
   private static save(eventCodes: string[]): void {
-    const targetPath = Notified.resolvePath()
-    const mode = fs.statSync(targetPath, { throwIfNoEntry: false })?.mode
-    const temporaryPath = `${targetPath}.${randomUUID()}.tmp`
-    try {
-      fs.writeFileSync(temporaryPath, JSON.stringify(eventCodes), {
-        flag: 'wx',
-      })
-      if (mode !== undefined) fs.chmodSync(temporaryPath, mode)
-      fs.renameSync(temporaryPath, targetPath)
-    } finally {
-      fs.rmSync(temporaryPath, { force: true })
-    }
+    Notified.assertNotDanglingLink()
+    writeJsonAtomicSync(PATH.notified, eventCodes)
   }
 
-  private static resolvePath(): string {
+  /**
+   * ダングリングシンボリックリンクの場合は、リンク先を新規作成せずに例外を投げる。
+   */
+  private static assertNotDanglingLink(): void {
     let stats: fs.Stats
     try {
       stats = fs.lstatSync(PATH.notified)
     } catch (error) {
-      if (Notified.isMissingFile(error)) return PATH.notified
+      if (Notified.isMissingFile(error)) return
       throw error
     }
-    return stats.isSymbolicLink()
-      ? fs.realpathSync(PATH.notified)
-      : PATH.notified
+    if (stats.isSymbolicLink()) fs.realpathSync(PATH.notified)
   }
 
   private static isMissingFile(error: unknown): boolean {
