@@ -30,10 +30,11 @@ Node.js ([.node-version](.node-version) 参照) と pnpm が必要。
 
 ```bash
 pnpm install
+pnpm build
 pnpm start
 ```
 
-[設定](#設定)を参考に `data/config.json` を作成してから実行する。
+[設定](#設定)を参考に `data/config.json` を作成してから実行する。`pnpm start` は `pnpm build` でビルドした `dist/main.js` を実行する。TypeScript を直接実行して開発する場合は `pnpm dev` (tsx watch) を使う。
 
 ## 設定
 

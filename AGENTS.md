@@ -10,14 +10,15 @@
 
 ## 概要
 
-QUICPay 公式サイトのキャンペーン一覧 (`https://www.quicpay.jp/campaign/`) を監視し、新規キャンペーンを Discord に Embed で通知する。TypeScript / Node.js (tsx 実行) / pnpm。Docker では 30 分間隔で繰り返し実行する (`entrypoint.sh`)。
+QUICPay 公式サイトのキャンペーン一覧 (`https://www.quicpay.jp/campaign/`) を監視し、新規キャンペーンを Discord に Embed で通知する。TypeScript は `tsc` でビルドし `node dist/main.js` で実行する (開発時のみ tsx) / Node.js / pnpm。Docker では 30 分間隔で繰り返し実行する (`entrypoint.sh`)。
 
 ## 開発コマンド
 
 ```bash
 pnpm install          # 依存関係のインストール
-pnpm start            # 実行 (tsx ./src/main.ts)
-pnpm dev              # 開発モード (watch)
+pnpm build            # tsc でビルド (dist/ へ出力)
+pnpm start            # ビルド済みの dist/main.js を実行 (事前に pnpm build が必要)
+pnpm dev              # 開発モード (tsx watch)
 pnpm test             # テスト (Jest)
 pnpm lint             # prettier / eslint / tsc をまとめて実行
 pnpm fix              # prettier / eslint による自動修正
@@ -32,6 +33,10 @@ pnpm generate-schema  # schema/Configuration.json を再生成
 - `src/config.ts`: 設定の読み込み・検証と型 (`Configuration`)、パス定義 (`PATH`)。
 - `src/notified.ts`: 通知済み URL の永続化 (`Notified` クラス)。
 - 設定ファイルは `data/config.json` (環境変数 `CONFIG_PATH` で変更可)、通知済み情報は `data/notified.json` (環境変数 `NOTIFIED_PATH` で変更可)。Docker では `/data` 配下を使う。
+- `tsconfig.build.json` はビルド専用 (テスト / live チェックを除外し、`pnpm build` が使う)。`tsconfig.json` は lint / テスト / スキーマ生成用。
+- `Dockerfile` はマルチステージ構成。builder が `pnpm run build` を実行し、runner は本番依存と `dist` のみを含み、`entrypoint.sh` が `node dist/main.js` を直接実行する (runner に pnpm / tsx / typescript / ソースを含めない)。
+- pnpm の版は `Dockerfile` の `ghcr.io/pnpm/pnpm` タグと `package.json` の `packageManager` を一致させる。`src/dockerfile.test.ts` が検証する。
+- 実行時に必要な依存 (`cheerio` / `@book000/node-utils`) は `dependencies` に、それ以外は `devDependencies` に置く。
 - 設定のスキーマは `schema/Configuration.json`。`Configuration` を変更したら `pnpm generate-schema` で再生成し、`README.md` も更新する。
 
 ## コーディング規約
@@ -55,4 +60,5 @@ pnpm generate-schema  # schema/Configuration.json を再生成
 - スクレイピング結果が期待した DOM 構造でない場合は、握りつぶさずエラーを投げる (`src/quicpay-campaigns.ts`)。
 - 通知済み判定はキャンペーン URL をキーにする。初回実行 (`data/notified.json` が存在しない) では通知せず記録のみ行い、大量通知を防ぐ。この挙動と通知済み管理を変更する場合は、再送や取りこぼしが起きないことを確認する。
 - `src/config.ts` の型ガード内の `@typescript-eslint/no-unsafe-*` 無効化コメントは、外部入力の検証のため意図的なもの。
+- モジュール形式は CommonJS (`tsconfig.json` の `module: commonjs`)。ESM 出力は拡張子なし import が Node で解決できず起動しないため変更しない。
 - 対象サイトの規約と負荷に配慮する (取得間隔は `entrypoint.sh` の 30 分)。

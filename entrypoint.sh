@@ -2,7 +2,7 @@
 
 while :
 do
-  pnpm start || true
+  node dist/main.js || true
 
   # wait 30 minutes
   echo Waiting 30 minutes...
