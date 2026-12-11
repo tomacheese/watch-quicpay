@@ -22,19 +22,22 @@
     "fix:eslint": "eslint . -c eslint.config.mjs --fix",
     "fix:prettier": "prettier --write src",
     "preinstall": "npx only-allow pnpm",
-    "start": "tsx ./src/main.ts",
+    "start": "node dist/main.js",
     "dev": "tsx watch ./src/main.ts",
     "lint": "run-p lint:prettier lint:eslint lint:tsc",
     "lint:eslint": "eslint . -c eslint.config.mjs",
-    "fix": "run-s fix:prettier fix:eslint"
+    "fix": "run-s fix:prettier fix:eslint",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@book000/node-utils": "1.27.11",
+    "cheerio": "1.2.0"
   },
   "devDependencies": {
     "@book000/eslint-config": "1.18.13",
-    "@book000/node-utils": "1.27.11",
     "@types/jest": "30.0.0",
     "@types/node": "26.6.11",
     "ajv": "6.15.0",
-    "cheerio": "1.2.0",
     "eslint": "10.16.0",
     "jest": "30.5.2",
     "npm-run-all2": "9.1.0",
